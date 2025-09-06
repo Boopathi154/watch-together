@@ -1,0 +1,1426 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Watch Together - Synchronized Video Playback</title>
+    <script src="/socket.io/socket.io.js"></script>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            min-height: 100vh;
+            color: white;
+        }
+
+        .container {
+            max-width: 1400px;
+            margin: 0 auto;
+            padding: 20px;
+        }
+
+        .header {
+            text-align: center;
+            margin-bottom: 30px;
+        }
+
+        .header h1 {
+            font-size: 2.5em;
+            margin-bottom: 10px;
+            text-shadow: 2px 2px 4px rgba(0,0,0,0.3);
+        }
+
+        .setup-section, .room-section, .create-room-section {
+            background: rgba(255,255,255,0.1);
+            backdrop-filter: blur(10px);
+            border-radius: 15px;
+            padding: 30px;
+            margin-bottom: 20px;
+            box-shadow: 0 8px 32px rgba(0,0,0,0.2);
+        }
+
+        .form-group {
+            margin-bottom: 20px;
+        }
+
+        label {
+            display: block;
+            margin-bottom: 8px;
+            font-weight: 600;
+        }
+
+        input, button, select {
+            width: 100%;
+            padding: 12px;
+            border: none;
+            border-radius: 8px;
+            font-size: 16px;
+            background: rgba(255,255,255,0.9);
+            color: #333;
+        }
+
+        .checkbox-group {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+
+        .checkbox-group input[type="checkbox"] {
+            width: auto;
+            margin: 0;
+        }
+
+        button {
+            background: linear-gradient(45deg, #ff6b6b, #ff8e8e);
+            color: white;
+            cursor: pointer;
+            transition: all 0.3s ease;
+            font-weight: 600;
+        }
+
+        button:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 5px 15px rgba(0,0,0,0.2);
+        }
+
+        button:disabled {
+            background: #ccc;
+            cursor: not-allowed;
+            transform: none;
+        }
+
+        .button-group {
+            display: flex;
+            gap: 10px;
+        }
+
+        .button-group button {
+            flex: 1;
+        }
+
+        .main-video-container {
+            display: flex;
+            gap: 20px;
+            margin-bottom: 20px;
+        }
+
+        .video-section {
+            flex: 2;
+            background: rgba(0,0,0,0.5);
+            border-radius: 15px;
+            padding: 20px;
+            text-align: center;
+        }
+
+        video {
+            width: 100%;
+            max-width: 100%;
+            border-radius: 10px;
+            box-shadow: 0 10px 30px rgba(0,0,0,0.3);
+        }
+
+        .controls {
+            display: flex;
+            justify-content: center;
+            gap: 10px;
+            margin-top: 15px;
+            flex-wrap: wrap;
+        }
+
+        .controls button {
+            width: auto;
+            padding: 10px 20px;
+            min-width: 100px;
+        }
+
+        .chat-section {
+            flex: 1;
+            background: rgba(255,255,255,0.1);
+            backdrop-filter: blur(10px);
+            border-radius: 15px;
+            padding: 20px;
+            display: flex;
+            flex-direction: column;
+            max-height: 600px;
+        }
+
+        .users-panel {
+            background: rgba(255,255,255,0.1);
+            backdrop-filter: blur(10px);
+            border-radius: 15px;
+            padding: 20px;
+            margin-bottom: 20px;
+        }
+
+        .host-controls {
+            background: rgba(255,255,255,0.1);
+            backdrop-filter: blur(10px);
+            border-radius: 15px;
+            padding: 20px;
+            margin-bottom: 20px;
+        }
+
+        .host-controls h3 {
+            margin-bottom: 15px;
+            color: #ffd700;
+        }
+
+        .host-controls .button-group {
+            gap: 15px;
+        }
+
+        .host-controls .form-group {
+            margin-bottom: 15px;
+        }
+
+        .users-list {
+            max-height: 200px;
+            overflow-y: auto;
+        }
+
+        .user-item {
+            background: rgba(255,255,255,0.1);
+            padding: 10px;
+            margin-bottom: 5px;
+            border-radius: 8px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+
+        .user-item.active {
+            background: rgba(76, 175, 80, 0.3);
+            animation: pulse 2s infinite;
+        }
+
+        @keyframes pulse {
+            0%, 100% { opacity: 1; }
+            50% { opacity: 0.7; }
+        }
+
+        .user-status {
+            display: flex;
+            gap: 5px;
+            align-items: center;
+        }
+
+        .status-indicator {
+            width: 8px;
+            height: 8px;
+            border-radius: 50%;
+            background: #4CAF50;
+        }
+
+        .status-indicator.inactive {
+            background: #757575;
+        }
+
+        .host-badge, .control-badge {
+            background: #ffd700;
+            color: #333;
+            padding: 2px 8px;
+            border-radius: 12px;
+            font-size: 12px;
+            font-weight: bold;
+        }
+
+        .control-badge {
+            background: #2196F3;
+            color: white;
+        }
+
+        .chat-messages {
+            flex: 1;
+            overflow-y: auto;
+            background: rgba(0,0,0,0.2);
+            border-radius: 8px;
+            padding: 10px;
+            margin-bottom: 10px;
+        }
+
+        .message {
+            margin-bottom: 8px;
+            padding: 5px;
+            border-radius: 5px;
+            background: rgba(255,255,255,0.1);
+        }
+
+        .message .username {
+            font-weight: bold;
+            color: #ffd700;
+        }
+
+        .chat-input {
+            display: flex;
+            gap: 10px;
+        }
+
+        .chat-input input {
+            flex: 1;
+        }
+
+        .chat-input button {
+            width: auto;
+            padding: 10px 20px;
+        }
+
+        .status {
+            text-align: center;
+            padding: 10px;
+            margin: 10px 0;
+            border-radius: 8px;
+            font-weight: 600;
+        }
+
+        .status.success { background: rgba(76, 175, 80, 0.3); }
+        .status.error { background: rgba(244, 67, 54, 0.3); }
+        .status.info { background: rgba(33, 150, 243, 0.3); }
+
+        .room-info {
+            background: rgba(255,255,255,0.1);
+            border-radius: 8px;
+            padding: 15px;
+            margin-bottom: 15px;
+        }
+
+        .room-info h4 {
+            margin-bottom: 10px;
+            color: #ffd700;
+        }
+
+        .file-info {
+            background: rgba(255,255,255,0.1);
+            border-radius: 8px;
+            padding: 15px;
+            margin-top: 10px;
+        }
+
+        .file-info h4 {
+            margin-bottom: 10px;
+            color: #ffd700;
+        }
+
+        .hidden { display: none; }
+
+        .sync-indicator {
+            position: fixed;
+            top: 20px;
+            right: 20px;
+            background: rgba(76, 175, 80, 0.9);
+            color: white;
+            padding: 10px 15px;
+            border-radius: 20px;
+            font-size: 14px;
+            z-index: 1000;
+            transition: all 0.3s ease;
+        }
+
+        .sync-indicator.syncing {
+            background: rgba(255, 193, 7, 0.9);
+        }
+
+        .progress-bar {
+            width: 100%;
+            height: 6px;
+            background: rgba(255,255,255,0.2);
+            border-radius: 3px;
+            margin-top: 10px;
+            overflow: hidden;
+        }
+
+        .progress-fill {
+            height: 100%;
+            background: linear-gradient(90deg, #ff6b6b, #ffd700);
+            width: 0%;
+            transition: width 0.3s ease;
+        }
+
+        .room-code {
+            background: rgba(0,0,0,0.3);
+            padding: 10px;
+            border-radius: 5px;
+            text-align: center;
+            font-family: monospace;
+            font-size: 1.2em;
+            letter-spacing: 2px;
+        }
+
+        .custom-room-code {
+            display: flex;
+            gap: 10px;
+            align-items: center;
+            margin-bottom: 15px;
+        }
+
+        .custom-room-code input {
+            flex: 1;
+            text-transform: uppercase;
+        }
+
+        .custom-room-code button {
+            width: auto;
+            padding: 8px 16px;
+            font-size: 14px;
+        }
+
+        /* Room background overlay */
+        .room-background {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background-size: cover;
+            background-position: center;
+            background-attachment: fixed;
+            z-index: -1;
+            opacity: 0.3;
+        }
+
+        @media (max-width: 1024px) {
+            .main-video-container {
+                flex-direction: column;
+            }
+            
+            .chat-section {
+                max-height: 400px;
+            }
+        }
+
+        @media (max-width: 768px) {
+            .controls {
+                justify-content: center;
+            }
+            
+            .controls button {
+                min-width: 80px;
+                padding: 8px 15px;
+            }
+            
+            .chat-input {
+                flex-direction: column;
+            }
+            
+            .chat-input button {
+                width: 100%;
+            }
+            
+            .custom-room-code {
+                flex-direction: column;
+            }
+            
+            .custom-room-code input,
+            .custom-room-code button {
+                width: 100%;
+            }
+        }
+    </style>
+</head>
+<body>
+    <div id="roomBackground" class="room-background"></div>
+    
+    <div class="container">
+        <div class="header">
+            <h1>🎬 Watch Together</h1>
+            <p>Synchronized Video Playbook Across Networks</p>
+        </div>
+
+        <!-- Initial Choice Section -->
+        <div id="initialChoice" class="setup-section">
+            <h2>🚀 Get Started</h2>
+            <div class="button-group" style="flex-direction: column; gap: 15px;">
+                <button id="createRoomBtn">🏠 Create New Room</button>
+                <button id="joinRoomBtn">🔗 Join Existing Room</button>
+            </div>
+        </div>
+
+        <!-- Create Room Section -->
+        <div id="createRoom" class="create-room-section hidden">
+            <h2>🏠 Create New Room</h2>
+            
+            <div class="form-group">
+                <label for="hostUsername">👤 Your Name:</label>
+                <input type="text" id="hostUsername" placeholder="Enter your name" required>
+            </div>
+
+            <div class="form-group">
+                <label>🎯 Room Code Settings:</label>
+                <div class="checkbox-group">
+                    <input type="checkbox" id="useCustomCode">
+                    <label for="useCustomCode">Use custom room code</label>
+                </div>
+            </div>
+
+            <div id="customCodeSection" class="form-group hidden">
+                <label for="customRoomCode">🎯 Custom Room Code (6 characters):</label>
+                <div class="custom-room-code">
+                    <input type="text" id="customRoomCode" placeholder="Enter custom code" maxlength="6" style="text-transform: uppercase;">
+                    <button type="button" id="checkCodeBtn">Check Availability</button>
+                </div>
+                <div id="codeStatus"></div>
+            </div>
+
+            <div class="form-group">
+                <label>📁 Choose Video Source:</label>
+                <select id="createVideoSource">
+                    <option value="local">Load Local File</option>
+                    <option value="upload">Upload New Video</option>
+                </select>
+            </div>
+
+            <div id="createLocalFileSection" class="form-group">
+                <label for="createVideoFile">🎥 Select Video File:</label>
+                <input type="file" id="createVideoFile" accept="video/*">
+            </div>
+
+            <div id="createUploadSection" class="form-group hidden">
+                <label for="createUploadFile">📤 Upload Video File:</label>
+                <input type="file" id="createUploadFile" accept="video/*">
+                <button type="button" id="createUploadBtn" disabled>Upload Video</button>
+                <div class="progress-bar">
+                    <div class="progress-fill" id="createUploadProgress"></div>
+                </div>
+            </div>
+
+            <div id="createFileInfo" class="file-info hidden">
+                <h4>📋 File Information</h4>
+                <p><strong>Name:</strong> <span id="createFileName"></span></p>
+                <p><strong>Size:</strong> <span id="createFileSize"></span></p>
+                <p><strong>Hash:</strong> <span id="createFileHash"></span></p>
+            </div>
+
+            <div class="button-group">
+                <button id="createRoomConfirmBtn" disabled>🎯 Create Room</button>
+                <button id="backFromCreateBtn">← Back</button>
+            </div>
+
+            <div id="createStatus"></div>
+        </div>
+
+        <!-- Join Room Section -->
+        <div id="joinRoom" class="setup-section hidden">
+            <h2>🔗 Join Existing Room</h2>
+            
+            <div class="form-group">
+                <label for="joinUsername">👤 Your Name:</label>
+                <input type="text" id="joinUsername" placeholder="Enter your name" required>
+            </div>
+
+            <div class="form-group">
+                <label for="roomCode">🏠 Room Code:</label>
+                <input type="text" id="roomCode" placeholder="Enter room code" required maxlength="6" style="text-transform: uppercase;">
+            </div>
+
+            <div class="form-group">
+                <label>📁 Choose Video Source:</label>
+                <select id="joinVideoSource">
+                    <option value="local">Load Local File</option>
+                    <option value="upload">Upload New Video</option>
+                </select>
+            </div>
+
+            <div id="joinLocalFileSection" class="form-group">
+                <label for="joinVideoFile">🎥 Select Video File:</label>
+                <input type="file" id="joinVideoFile" accept="video/*">
+            </div>
+
+            <div id="joinUploadSection" class="form-group hidden">
+                <label for="joinUploadFile">📤 Upload Video File:</label>
+                <input type="file" id="joinUploadFile" accept="video/*">
+                <button type="button" id="joinUploadBtn" disabled>Upload Video</button>
+                <div class="progress-bar">
+                    <div class="progress-fill" id="joinUploadProgress"></div>
+                </div>
+            </div>
+
+            <div id="joinFileInfo" class="file-info hidden">
+                <h4>📋 File Information</h4>
+                <p><strong>Name:</strong> <span id="joinFileName"></span></p>
+                <p><strong>Size:</strong> <span id="joinFileSize"></span></p>
+                <p><strong>Hash:</strong> <span id="joinFileHash"></span></p>
+            </div>
+
+            <div class="button-group">
+                <button id="joinRoomConfirmBtn" disabled>🎯 Join Room</button>
+                <button id="backFromJoinBtn">← Back</button>
+            </div>
+
+            <div id="joinStatus"></div>
+        </div>
+
+        <!-- Room Section -->
+        <div id="room" class="room-section hidden">
+            <div class="room-info">
+                <h4>🎪 Room Information</h4>
+                <p><strong>Room Code:</strong> <span class="room-code" id="currentRoomCode"></span></p>
+                <p><strong>Host:</strong> <span id="currentHost"></span></p>
+                <p><strong>Control Mode:</strong> <span id="controlMode"></span></p>
+            </div>
+            
+            <!-- Host Controls -->
+            <div id="hostControls" class="host-controls hidden">
+                <h3>🎛️ Host Controls</h3>
+                <div class="button-group">
+                    <button id="toggleControlBtn">Toggle Playback Control</button>
+                    <button id="changeBackgroundBtn">Change Background</button>
+                </div>
+                <input type="file" id="backgroundFile" accept="image/*" class="hidden">
+            </div>
+
+            <!-- Main Video and Chat Container -->
+            <div class="main-video-container">
+                <div class="video-section">
+                    <video id="videoPlayer" controls>
+                        <p>Your browser doesn't support video playback.</p>
+                    </video>
+                    
+                    <div class="controls">
+                        <button id="playBtn">▶️ Play</button>
+                        <button id="pauseBtn">⏸️ Pause</button>
+                        <button id="syncBtn">🔄 Request Sync</button>
+                        <button id="leaveBtn">🚪 Leave Room</button>
+                    </div>
+                </div>
+
+                <div class="chat-section">
+                    <h3>💬 Chat</h3>
+                    <div id="chatMessages" class="chat-messages"></div>
+                    <div class="chat-input">
+                        <input type="text" id="chatInput" placeholder="Type a message..." maxlength="500">
+                        <button id="sendBtn">Send</button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Users Panel -->
+            <div class="users-panel">
+                <h3>👥 Users (<span id="userCount">0</span>)</h3>
+                <div id="usersList" class="users-list"></div>
+            </div>
+        </div>
+    </div>
+
+    <div id="syncIndicator" class="sync-indicator hidden">
+        🔄 Syncing...
+    </div>
+
+    <script>
+        class WatchTogether {
+            constructor() {
+                this.socket = null;
+                this.video = null;
+                this.currentRoom = null;
+                this.username = null;
+                this.videoHash = null;
+                this.isHost = false;
+                this.canControl = false;
+                this.isSyncing = false;
+                this.uploadedFilename = null;
+                this.userActivityTracker = new Map();
+                this.activityCheckInterval = null;
+                this.customCodeAvailable = false;
+                
+                this.initSocket();
+                this.initEventListeners();
+                this.startActivityTracking();
+            }
+
+            initSocket() {
+                this.socket = io();
+                this.initSocketListeners();
+            }
+
+            initEventListeners() {
+                // Initial choice buttons
+                document.getElementById('createRoomBtn').addEventListener('click', this.showCreateRoom.bind(this));
+                document.getElementById('joinRoomBtn').addEventListener('click', this.showJoinRoom.bind(this));
+                document.getElementById('backFromCreateBtn').addEventListener('click', this.showInitialChoice.bind(this));
+                document.getElementById('backFromJoinBtn').addEventListener('click', this.showInitialChoice.bind(this));
+
+                // Custom room code toggle
+                document.getElementById('useCustomCode').addEventListener('change', this.toggleCustomCode.bind(this));
+                document.getElementById('checkCodeBtn').addEventListener('click', this.checkRoomCode.bind(this));
+                document.getElementById('customRoomCode').addEventListener('input', this.onCustomCodeInput.bind(this));
+
+                // Create room events
+                document.getElementById('createVideoSource').addEventListener('change', (e) => this.handleVideoSourceChange(e, 'create'));
+                document.getElementById('createVideoFile').addEventListener('change', (e) => this.handleLocalFileSelect(e, 'create'));
+                document.getElementById('createUploadFile').addEventListener('change', (e) => this.handleUploadFileSelect(e, 'create'));
+                document.getElementById('createUploadBtn').addEventListener('click', () => this.uploadVideo('create'));
+                document.getElementById('createRoomConfirmBtn').addEventListener('click', this.createRoom.bind(this));
+
+                // Join room events
+                document.getElementById('joinVideoSource').addEventListener('change', (e) => this.handleVideoSourceChange(e, 'join'));
+                document.getElementById('joinVideoFile').addEventListener('change', (e) => this.handleLocalFileSelect(e, 'join'));
+                document.getElementById('joinUploadFile').addEventListener('change', (e) => this.handleUploadFileSelect(e, 'join'));
+                document.getElementById('joinUploadBtn').addEventListener('click', () => this.uploadVideo('join'));
+                document.getElementById('joinRoomConfirmBtn').addEventListener('click', this.joinRoom.bind(this));
+
+                // Host controls
+                document.getElementById('toggleControlBtn').addEventListener('click', this.toggleHostControl.bind(this));
+                document.getElementById('changeBackgroundBtn').addEventListener('click', () => {
+                    document.getElementById('backgroundFile').click();
+                });
+                document.getElementById('backgroundFile').addEventListener('change', this.handleBackgroundChange.bind(this));
+
+                // Video controls
+                document.getElementById('playBtn').addEventListener('click', this.playVideo.bind(this));
+                document.getElementById('pauseBtn').addEventListener('click', this.pauseVideo.bind(this));
+                document.getElementById('syncBtn').addEventListener('click', this.requestSync.bind(this));
+                document.getElementById('leaveBtn').addEventListener('click', this.leaveRoom.bind(this));
+
+                // Chat
+                document.getElementById('sendBtn').addEventListener('click', this.sendMessage.bind(this));
+                document.getElementById('chatInput').addEventListener('keypress', (e) => {
+                    if (e.key === 'Enter') this.sendMessage();
+                });
+
+                // Input validation
+                ['hostUsername', 'joinUsername', 'roomCode'].forEach(id => {
+                    document.getElementById(id).addEventListener('input', this.validateInputs.bind(this));
+                });
+
+                // Room code formatting
+                ['roomCode', 'customRoomCode'].forEach(id => {
+                    document.getElementById(id).addEventListener('input', (e) => {
+                        e.target.value = e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '');
+                    });
+                });
+
+                // Activity tracking
+                ['click', 'keypress', 'mousemove'].forEach(event => {
+                    document.addEventListener(event, this.updateUserActivity.bind(this));
+                });
+            }
+
+            initSocketListeners() {
+                this.socket.on('room-created', this.handleRoomCreated.bind(this));
+                this.socket.on('room-joined', this.handleRoomJoined.bind(this));
+                this.socket.on('room-code-taken', this.handleRoomCodeTaken.bind(this));
+                this.socket.on('user-joined', this.handleUserJoined.bind(this));
+                this.socket.on('user-left', this.handleUserLeft.bind(this));
+                this.socket.on('user-activity', this.handleUserActivity.bind(this));
+                this.socket.on('sync-video', this.handleVideoSync.bind(this));
+                this.socket.on('chat-message', this.handleChatMessage.bind(this));
+                this.socket.on('hash-mismatch', this.handleHashMismatch.bind(this));
+                this.socket.on('host-changed', this.handleHostChanged.bind(this));
+                this.socket.on('control-mode-changed', this.handleControlModeChanged.bind(this));
+                this.socket.on('background-changed', this.handleBackgroundChanged.bind(this));
+                this.socket.on('error', this.handleError.bind(this));
+            }
+
+            startActivityTracking() {
+                this.updateUserActivity();
+                this.activityCheckInterval = setInterval(() => {
+                    this.socket.emit('user-activity', { timestamp: Date.now() });
+                }, 5000);
+            }
+
+            updateUserActivity() {
+                this.lastActivity = Date.now();
+            }
+
+            showInitialChoice() {
+                document.getElementById('initialChoice').classList.remove('hidden');
+                document.getElementById('createRoom').classList.add('hidden');
+                document.getElementById('joinRoom').classList.add('hidden');
+                document.getElementById('roomBackground').style.backgroundImage = '';
+            }
+
+            showCreateRoom() {
+                document.getElementById('initialChoice').classList.add('hidden');
+                document.getElementById('createRoom').classList.remove('hidden');
+                document.getElementById('joinRoom').classList.add('hidden');
+            }
+
+            showJoinRoom() {
+                document.getElementById('initialChoice').classList.add('hidden');
+                document.getElementById('createRoom').classList.add('hidden');
+                document.getElementById('joinRoom').classList.remove('hidden');
+            }
+
+            toggleCustomCode() {
+                const useCustom = document.getElementById('useCustomCode').checked;
+                const customSection = document.getElementById('customCodeSection');
+                
+                if (useCustom) {
+                    customSection.classList.remove('hidden');
+                } else {
+                    customSection.classList.add('hidden');
+                    this.customCodeAvailable = false;
+                    document.getElementById('codeStatus').innerHTML = '';
+                }
+                this.validateInputs();
+            }
+
+            onCustomCodeInput() {
+                this.customCodeAvailable = false;
+                document.getElementById('codeStatus').innerHTML = '';
+                this.validateInputs();
+            }
+
+            async checkRoomCode() {
+                const customCode = document.getElementById('customRoomCode').value.trim();
+                if (!customCode || customCode.length !== 6) {
+                    this.showCodeStatus('Please enter a 6-character code', 'error');
+                    return;
+                }
+
+                // Simple client-side check - server will do the real validation
+                this.customCodeAvailable = true;
+                this.showCodeStatus('Code format valid - will check availability on creation', 'success');
+                this.validateInputs();
+            }
+
+            showCodeStatus(message, type) {
+                const codeStatus = document.getElementById('codeStatus');
+                codeStatus.innerHTML = `<div class="status ${type}">${message}</div>`;
+            }
+
+            handleVideoSourceChange(event, prefix) {
+                const source = event.target.value;
+                const localSection = document.getElementById(`${prefix}LocalFileSection`);
+                const uploadSection = document.getElementById(`${prefix}UploadSection`);
+
+                if (source === 'local') {
+                    localSection.classList.remove('hidden');
+                    uploadSection.classList.add('hidden');
+                } else {
+                    localSection.classList.add('hidden');
+                    uploadSection.classList.remove('hidden');
+                }
+            }
+
+            async handleLocalFileSelect(event, prefix) {
+                const file = event.target.files[0];
+                if (!file) return;
+
+                try {
+                    const hash = await this.calculateFileHash(file);
+                    this.videoHash = hash;
+                    this.displayFileInfo(file.name, file.size, hash, prefix);
+                    this.validateInputs();
+                } catch (error) {
+                    this.showStatus('Error calculating file hash', 'error', prefix);
+                }
+            }
+
+            handleUploadFileSelect(event, prefix) {
+                const file = event.target.files[0];
+                document.getElementById(`${prefix}UploadBtn`).disabled = !file;
+            }
+
+            async uploadVideo(prefix) {
+                const file = document.getElementById(`${prefix}UploadFile`).files[0];
+                if (!file) return;
+
+                const formData = new FormData();
+                formData.append('video', file);
+
+                try {
+                    this.showStatus('Uploading video...', 'info', prefix);
+                    
+                    const response = await fetch('/upload', {
+                        method: 'POST',
+                        body: formData
+                    });
+
+                    const result = await response.json();
+                    
+                    if (result.success) {
+                        this.videoHash = result.hash;
+                        this.uploadedFilename = result.filename;
+                        this.displayFileInfo(result.originalName, result.size, result.hash, prefix);
+                        this.showStatus('Video uploaded successfully!', 'success', prefix);
+                        this.validateInputs();
+                    } else {
+                        throw new Error(result.error);
+                    }
+                } catch (error) {
+                    this.showStatus(`Upload failed: ${error.message}`, 'error', prefix);
+                }
+            }
+
+            async handleBackgroundChange(event) {
+                const file = event.target.files[0];
+                if (!file) return;
+
+                const formData = new FormData();
+                formData.append('background', file);
+
+                try {
+                    const response = await fetch('/upload-background', {
+                        method: 'POST',
+                        body: formData
+                    });
+
+                    const result = await response.json();
+                    
+                    if (result.success) {
+                        const backgroundImage = `/uploads/${result.filename}`;
+                        this.socket.emit('set-background', { backgroundImage });
+                    } else {
+                        throw new Error(result.error);
+                    }
+                } catch (error) {
+                    this.showStatus(`Background upload failed: ${error.message}`, 'error');
+                }
+            }
+
+            async calculateFileHash(file) {
+                const buffer = await file.arrayBuffer();
+                const hashBuffer = await crypto.subtle.digest('SHA-256', buffer);
+                const hashArray = Array.from(new Uint8Array(hashBuffer));
+                return hashArray.map(b => b.toString(16).padStart(2, '0')).join('');
+            }
+
+            displayFileInfo(name, size, hash, prefix) {
+                document.getElementById(`${prefix}FileName`).textContent = name;
+                document.getElementById(`${prefix}FileSize`).textContent = this.formatFileSize(size);
+                document.getElementById(`${prefix}FileHash`).textContent = hash.substring(0, 16) + '...';
+                document.getElementById(`${prefix}FileInfo`).classList.remove('hidden');
+            }
+
+            formatFileSize(bytes) {
+                const sizes = ['Bytes', 'KB', 'MB', 'GB'];
+                if (bytes === 0) return '0 Bytes';
+                const i = Math.floor(Math.log(bytes) / Math.log(1024));
+                return Math.round(bytes / Math.pow(1024, i) * 100) / 100 + ' ' + sizes[i];
+            }
+
+            validateInputs() {
+                // Create room validation
+                const hostUsername = document.getElementById('hostUsername').value.trim();
+                const hasVideoForCreate = this.videoHash !== null;
+                const useCustomCode = document.getElementById('useCustomCode').checked;
+                const customCodeValid = !useCustomCode || this.customCodeAvailable;
+                
+                document.getElementById('createRoomConfirmBtn').disabled = !(hostUsername && hasVideoForCreate && customCodeValid);
+
+                // Join room validation
+                const joinUsername = document.getElementById('joinUsername').value.trim();
+                const roomCode = document.getElementById('roomCode').value.trim();
+                const hasVideoForJoin = this.videoHash !== null;
+                document.getElementById('joinRoomConfirmBtn').disabled = !(joinUsername && roomCode && hasVideoForJoin);
+            }
+
+            createRoom() {
+                this.username = document.getElementById('hostUsername').value.trim();
+                const useCustomCode = document.getElementById('useCustomCode').checked;
+                const customRoomCode = useCustomCode ? document.getElementById('customRoomCode').value.trim() : null;
+
+                if (!this.username || !this.videoHash) {
+                    this.showStatus('Please fill all fields and select a video', 'error', 'create');
+                    return;
+                }
+
+                this.socket.emit('create-room', {
+                    username: this.username,
+                    videoHash: this.videoHash,
+                    customRoomCode: customRoomCode
+                });
+
+                this.showStatus('Creating room...', 'info', 'create');
+            }
+
+            joinRoom() {
+                this.username = document.getElementById('joinUsername').value.trim();
+                const roomCode = document.getElementById('roomCode').value.trim();
+
+                if (!this.username || !roomCode || !this.videoHash) {
+                    this.showStatus('Please fill all fields and select a video', 'error', 'join');
+                    return;
+                }
+
+                this.socket.emit('join-room', {
+                    roomCode: roomCode,
+                    username: this.username,
+                    videoHash: this.videoHash
+                });
+
+                this.showStatus('Joining room...', 'info', 'join');
+            }
+
+            handleRoomCreated(data) {
+                this.currentRoom = data.roomCode;
+                this.isHost = true;
+                this.canControl = true;
+                this.showRoomInterface(data);
+                this.loadVideo();
+                this.updateUsersList(data.users);
+                this.showStatus(`Room created successfully! Code: ${data.roomCode}`, 'success');
+            }
+
+            handleRoomJoined(data) {
+                this.currentRoom = data.roomCode;
+                this.isHost = data.isHost;
+                this.canControl = data.canControl;
+                this.showRoomInterface(data);
+                this.loadVideo();
+                this.updateUsersList(data.users);
+                this.showStatus(`Joined room ${data.roomCode} successfully!`, 'success');
+                
+                // Set background if exists
+                if (data.backgroundImage) {
+                    this.setRoomBackground(data.backgroundImage);
+                }
+                
+                // Sync with current video state if there is one
+                if (data.videoState && data.videoState.currentTime > 0) {
+                    setTimeout(() => this.syncVideo(data.videoState), 1000);
+                }
+            }
+
+            handleRoomCodeTaken(data) {
+                this.showCodeStatus(`Room code "${data.roomCode}" is already in use. Please choose a different code.`, 'error');
+                this.customCodeAvailable = false;
+                this.validateInputs();
+            }
+
+            showRoomInterface(data) {
+                document.getElementById('initialChoice').classList.add('hidden');
+                document.getElementById('createRoom').classList.add('hidden');
+                document.getElementById('joinRoom').classList.add('hidden');
+                document.getElementById('room').classList.remove('hidden');
+                
+                document.getElementById('currentRoomCode').textContent = data.roomCode;
+                document.getElementById('currentHost').textContent = data.hostUsername;
+                document.getElementById('controlMode').textContent = data.hostOnlyControl ? 'Host Only' : 'Everyone';
+
+                // Show host controls if user is host
+                if (this.isHost) {
+                    document.getElementById('hostControls').classList.remove('hidden');
+                    document.getElementById('toggleControlBtn').textContent = 
+                        data.hostOnlyControl ? 'Allow Everyone Control' : 'Host Only Control';
+                }
+
+                // Enable/disable controls based on permissions
+                const canControl = this.canControl;
+                document.getElementById('playBtn').disabled = !canControl;
+                document.getElementById('pauseBtn').disabled = !canControl;
+                if (!canControl) {
+                    document.getElementById('videoPlayer').controls = false;
+                }
+            }
+
+            toggleHostControl() {
+                this.socket.emit('toggle-host-control');
+            }
+
+            handleControlModeChanged(data) {
+                this.canControl = this.isHost || !data.hostOnlyControl;
+                
+                // Update UI
+                document.getElementById('controlMode').textContent = data.hostOnlyControl ? 'Host Only' : 'Everyone';
+                document.getElementById('toggleControlBtn').textContent = 
+                    data.hostOnlyControl ? 'Allow Everyone Control' : 'Host Only Control';
+                
+                // Update controls
+                const canControl = this.canControl;
+                document.getElementById('playBtn').disabled = !canControl;
+                document.getElementById('pauseBtn').disabled = !canControl;
+                document.getElementById('videoPlayer').controls = canControl;
+                
+                // Update users list
+                this.updateUsersList(data.users);
+                
+                const modeText = data.hostOnlyControl ? 'Host-only control enabled' : 'Everyone can now control playback';
+                this.addChatMessage('System', modeText);
+            }
+
+            handleBackgroundChanged(data) {
+                this.setRoomBackground(data.backgroundImage);
+                this.addChatMessage('System', 'Room background updated');
+            }
+
+            setRoomBackground(backgroundImage) {
+                const backgroundDiv = document.getElementById('roomBackground');
+                if (backgroundImage) {
+                    backgroundDiv.style.backgroundImage = `url('${backgroundImage}')`;
+                } else {
+                    backgroundDiv.style.backgroundImage = '';
+                }
+            }
+
+            loadVideo() {
+                this.video = document.getElementById('videoPlayer');
+                
+                const videoSource = this.isHost ? 
+                    document.getElementById('createVideoSource').value : 
+                    document.getElementById('joinVideoSource').value;
+                
+                if (videoSource === 'local') {
+                    const fileInput = this.isHost ? 
+                        document.getElementById('createVideoFile') : 
+                        document.getElementById('joinVideoFile');
+                    const file = fileInput.files[0];
+                    if (file) {
+                        const url = URL.createObjectURL(file);
+                        this.video.src = url;
+                    }
+                } else if (this.uploadedFilename) {
+                    this.video.src = `/uploads/${this.uploadedFilename}`;
+                }
+
+                // Add video event listeners only if user can control
+                if (this.canControl) {
+                    this.video.addEventListener('play', this.onVideoPlay.bind(this));
+                    this.video.addEventListener('pause', this.onVideoPause.bind(this));
+                    this.video.addEventListener('seeked', this.onVideoSeeked.bind(this));
+                }
+            }
+
+            onVideoPlay() {
+                if (!this.isSyncing) {
+                    this.socket.emit('video-action', {
+                        action: 'play',
+                        currentTime: this.video.currentTime,
+                        timestamp: Date.now()
+                    });
+                }
+            }
+
+            onVideoPause() {
+                if (!this.isSyncing) {
+                    this.socket.emit('video-action', {
+                        action: 'pause',
+                        currentTime: this.video.currentTime,
+                        timestamp: Date.now()
+                    });
+                }
+            }
+
+            onVideoSeeked() {
+                if (!this.isSyncing) {
+                    this.socket.emit('video-action', {
+                        action: 'seek',
+                        currentTime: this.video.currentTime,
+                        timestamp: Date.now()
+                    });
+                }
+            }
+
+            playVideo() {
+                if (this.video && this.video.paused && this.canControl) {
+                    this.video.play();
+                }
+            }
+
+            pauseVideo() {
+                if (this.video && !this.video.paused && this.canControl) {
+                    this.video.pause();
+                }
+            }
+
+            requestSync() {
+                this.socket.emit('request-sync');
+                this.showSyncIndicator();
+            }
+
+            handleVideoSync(data) {
+                this.isSyncing = true;
+                this.showSyncIndicator();
+
+                // Calculate network delay compensation
+                const networkDelay = Math.max(0, (Date.now() - data.timestamp) / 1000);
+                let targetTime = data.currentTime;
+                
+                // If video is playing, add network delay compensation
+                if (data.isPlaying) {
+                    targetTime += networkDelay;
+                }
+
+                // Set video time with better precision
+                if (Math.abs(this.video.currentTime - targetTime) > 0.5) {
+                    this.video.currentTime = targetTime;
+                }
+
+                // Set play/pause state
+                if (data.isPlaying && this.video.paused) {
+                    this.video.play().catch(e => console.log('Auto-play blocked:', e));
+                } else if (!data.isPlaying && !this.video.paused) {
+                    this.video.pause();
+                }
+
+                setTimeout(() => {
+                    this.isSyncing = false;
+                    this.hideSyncIndicator();
+                }, 500);
+
+                if (data.syncedBy) {
+                    this.showStatus(`Synced by ${data.syncedBy}`, 'info');
+                }
+            }
+
+            showSyncIndicator() {
+                const indicator = document.getElementById('syncIndicator');
+                indicator.classList.remove('hidden');
+                indicator.classList.add('syncing');
+            }
+
+            hideSyncIndicator() {
+                const indicator = document.getElementById('syncIndicator');
+                indicator.classList.add('hidden');
+                indicator.classList.remove('syncing');
+            }
+
+            handleUserJoined(data) {
+                this.updateUsersList(data.users);
+                this.addChatMessage('System', `${data.user.username} joined the room`);
+            }
+
+            handleUserLeft(data) {
+                this.updateUsersList(data.users);
+                this.addChatMessage('System', `${data.username} left the room`);
+                
+                // Remove from activity tracker
+                this.userActivityTracker.delete(data.userId);
+            }
+
+            handleUserActivity(data) {
+                this.userActivityTracker.set(data.userId, {
+                    username: data.username,
+                    lastSeen: data.timestamp
+                });
+                this.updateUsersList();
+            }
+
+            handleHostChanged(data) {
+                this.isHost = data.newHost.id === this.socket.id;
+                this.canControl = this.isHost || !data.hostOnlyControl;
+                
+                // Update UI controls
+                const canControl = this.canControl;
+                document.getElementById('playBtn').disabled = !canControl;
+                document.getElementById('pauseBtn').disabled = !canControl;
+                document.getElementById('videoPlayer').controls = canControl;
+                
+                // Show/hide host controls
+                if (this.isHost) {
+                    document.getElementById('hostControls').classList.remove('hidden');
+                    document.getElementById('toggleControlBtn').textContent = 
+                        data.hostOnlyControl ? 'Allow Everyone Control' : 'Host Only Control';
+                } else {
+                    document.getElementById('hostControls').classList.add('hidden');
+                }
+                
+                // Update room info
+                document.getElementById('currentHost').textContent = data.newHost.username;
+                
+                this.addChatMessage('System', `${data.newHost.username} is now the host`);
+            }
+
+            updateUsersList(users = null) {
+                const usersList = document.getElementById('usersList');
+                const userCount = document.getElementById('userCount');
+                
+                // Use provided users or get from last known state
+                if (users) {
+                    this.lastKnownUsers = users;
+                } else if (!this.lastKnownUsers) {
+                    return;
+                }
+                
+                const currentUsers = this.lastKnownUsers;
+                userCount.textContent = currentUsers.length;
+                usersList.innerHTML = '';
+                
+                const now = Date.now();
+                
+                currentUsers.forEach(user => {
+                    const userItem = document.createElement('div');
+                    userItem.className = 'user-item';
+                    
+                    // Check if user is active (activity within last 30 seconds)
+                    const activity = this.userActivityTracker.get(user.id);
+                    const isActive = activity && (now - activity.lastSeen) < 30000;
+                    
+                    if (isActive) {
+                        userItem.classList.add('active');
+                    }
+                    
+                    const userName = document.createElement('span');
+                    userName.textContent = user.username;
+                    userItem.appendChild(userName);
+                    
+                    const userStatus = document.createElement('div');
+                    userStatus.className = 'user-status';
+                    
+                    // Activity indicator
+                    const statusIndicator = document.createElement('div');
+                    statusIndicator.className = `status-indicator ${isActive ? '' : 'inactive'}`;
+                    userStatus.appendChild(statusIndicator);
+                    
+                    // Host badge
+                    if (user.isHost) {
+                        const hostBadge = document.createElement('span');
+                        hostBadge.className = 'host-badge';
+                        hostBadge.textContent = 'HOST';
+                        userStatus.appendChild(hostBadge);
+                    }
+                    
+                    // Control permission badge
+                    if (user.canControl && !user.isHost) {
+                        const controlBadge = document.createElement('span');
+                        controlBadge.className = 'control-badge';
+                        controlBadge.textContent = 'CONTROL';
+                        userStatus.appendChild(controlBadge);
+                    }
+                    
+                    // You badge
+                    if (user.id === this.socket.id) {
+                        const youBadge = document.createElement('span');
+                        youBadge.className = 'host-badge';
+                        youBadge.textContent = 'YOU';
+                        youBadge.style.background = '#2196F3';
+                        userStatus.appendChild(youBadge);
+                    }
+                    
+                    userItem.appendChild(userStatus);
+                    usersList.appendChild(userItem);
+                });
+            }
+
+            sendMessage() {
+                const input = document.getElementById('chatInput');
+                const message = input.value.trim();
+                
+                if (message) {
+                    this.socket.emit('chat-message', { message });
+                    input.value = '';
+                }
+            }
+
+            handleChatMessage(data) {
+                this.addChatMessage(data.username, data.message);
+            }
+
+            addChatMessage(username, message) {
+                const chatMessages = document.getElementById('chatMessages');
+                const messageDiv = document.createElement('div');
+                messageDiv.className = 'message';
+                
+                const time = new Date().toLocaleTimeString([], {hour: '2-digit', minute:'2-digit'});
+                messageDiv.innerHTML = `
+                    <span class="username">${this.escapeHtml(username)}</span>
+                    <span class="time" style="color: #ccc; font-size: 0.8em;">[${time}]</span>
+                    <div>${this.escapeHtml(message)}</div>
+                `;
+                
+                chatMessages.appendChild(messageDiv);
+                chatMessages.scrollTop = chatMessages.scrollHeight;
+                
+                // Limit chat messages to prevent memory issues
+                while (chatMessages.children.length > 100) {
+                    chatMessages.removeChild(chatMessages.firstChild);
+                }
+            }
+
+            escapeHtml(text) {
+                const div = document.createElement('div');
+                div.textContent = text;
+                return div.innerHTML;
+            }
+
+            handleHashMismatch(data) {
+                this.showStatus(
+                    `Video file mismatch! Your file doesn't match the room's video.`,
+                    'error'
+                );
+                setTimeout(() => {
+                    this.leaveRoom();
+                }, 3000);
+            }
+
+            handleError(data) {
+                this.showStatus(data.message, 'error');
+            }
+
+            leaveRoom() {
+                if (this.video) {
+                    this.video.pause();
+                    this.video.src = '';
+                    this.video = null;
+                }
+                
+                // Clear activity tracking
+                if (this.activityCheckInterval) {
+                    clearInterval(this.activityCheckInterval);
+                    this.activityCheckInterval = null;
+                }
+                
+                // Reset state
+                this.currentRoom = null;
+                this.isHost = false;
+                this.canControl = false;
+                this.videoHash = null;
+                this.uploadedFilename = null;
+                this.userActivityTracker.clear();
+                this.lastKnownUsers = null;
+                this.customCodeAvailable = false;
+                
+                // Clear UI
+                document.getElementById('chatMessages').innerHTML = '';
+                document.getElementById('usersList').innerHTML = '';
+                document.getElementById('hostControls').classList.add('hidden');
+                
+                // Show initial choice
+                this.showInitialChoice();
+                
+                // Restart activity tracking
+                this.startActivityTracking();
+                
+                this.showStatus('Left the room', 'info');
+            }
+
+            showStatus(message, type = 'info', context = '') {
+                const statusId = context ? `${context}Status` : 'status';
+                const statusElement = document.getElementById(statusId);
+                
+                if (statusElement) {
+                    statusElement.textContent = message;
+                    statusElement.className = `status ${type}`;
+                    statusElement.style.display = 'block';
+                    
+                    setTimeout(() => {
+                        statusElement.style.display = 'none';
+                    }, 5000);
+                }
+            }
+
+            syncVideo(videoState) {
+                if (!this.video) return;
+                
+                this.isSyncing = true;
+                const targetTime = videoState.currentTime;
+                
+                // Only seek if there's a significant difference
+                if (Math.abs(this.video.currentTime - targetTime) > 1) {
+                    this.video.currentTime = targetTime;
+                }
+                
+                if (videoState.isPlaying && this.video.paused) {
+                    this.video.play().catch(e => console.log('Auto-play blocked:', e));
+                } else if (!videoState.isPlaying && !this.video.paused) {
+                    this.video.pause();
+                }
+                
+                setTimeout(() => {
+                    this.isSyncing = false;
+                }, 500);
+            }
+        }
+
+        // Initialize the application
+        document.addEventListener('DOMContentLoaded', () => {
+            window.watchTogetherApp = new WatchTogether();
+        });
+    </script>
+</body>
+</html>
